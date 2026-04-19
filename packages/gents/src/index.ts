@@ -239,12 +239,22 @@ export type CompatibilityOptions = {
   incompatiblePenalty?: number // Penalty for incompatible properties (default: -1000)
 }
 
-// Check if data is compatible with schema (boolean result)
+/**
+ * Returns `true` when `data` structurally matches `schema`.
+ *
+ * Shorthand for `calculateCompatibility(schema, data).compatible`.
+ */
 export function isCompatible(schema: RuntimeSchema, data: unknown): boolean {
   return calculateCompatibility(schema, data).compatible
 }
 
-// Calculate detailed compatibility score
+/**
+ * Calculates a detailed compatibility score between `schema` and `data`.
+ *
+ * Returns a `CompatibilityResult` with `compatible`, `score`, and optional
+ * diagnostics (`incompatibleProperties`, `missingRequiredProperties`, `details`).
+ * A `score` of 100 is a perfect match; negative scores indicate hard incompatibilities.
+ */
 export function calculateCompatibility(
   schema: RuntimeSchema,
   data: unknown,
@@ -522,14 +532,29 @@ function calculatePrimitiveCompatibility(
   }
 }
 
-// High-level weighted selection for unions
+/**
+ * Selects a union member and returns its generated value, optionally guided by
+ * `providedData`. Each member's `schema` is scored against `providedData` via
+ * `calculateUnionMemberCompatibility`; the winning member is chosen by weighted
+ * random selection (higher score = more likely to be chosen).
+ *
+ * When `providedData` is omitted, a member is chosen uniformly at random.
+ * Falls back to random selection when no member is compatible (unless
+ * `options.fallbackToRandom` is `false`, in which case it throws).
+ *
+ * @param members - Union members, each with a `schema` (for scoring) and a `generator` (called to produce the value)
+ * @param providedData - Optional partial override used to steer which member is selected
+ * @param options.fallbackToRandom - Fall back to random when no member matches (default: `true`)
+ * @param options.minCompatibilityScore - Minimum score required for a member to be eligible (default: `0`)
+ * @param options.seed - Seed for the random number generator (enables deterministic output)
+ */
 export function selectFromUnion<T, U>(
   members: UnionMember<T>[],
   providedData?: U,
   options: {
     fallbackToRandom?: boolean
     minCompatibilityScore?: number
-    seed?: number
+    seed?: number | number[] | undefined
   } = {}
 ): NarrowUnionMember<T, U> {
   const opts = {
@@ -617,8 +642,16 @@ export function selectFromUnion<T, U>(
   return fallbackMember.member.generator() as NarrowUnionMember<T, U>
 }
 
-// Specialized compatibility for union member selection
-// Checks if provided data can be "extended" to match the schema
+/**
+ * Compatibility check tuned for union member selection. Unlike
+ * `calculateCompatibility`, missing required properties are permitted (scored
+ * down rather than rejected), because `providedData` only needs to be
+ * *extendable* to the target schema — the generator fills in the rest.
+ *
+ * @param schema - The candidate union member schema
+ * @param data - The partial input to score against `schema`
+ * @param options - Scoring weights (see `CompatibilityOptions`)
+ */
 export function calculateUnionMemberCompatibility(
   schema: RuntimeSchema,
   data: unknown,
@@ -757,7 +790,13 @@ function calculateObjectUnionCompatibility(
   }
 }
 
-// Helper to extract property information from schemas
+/**
+ * Extracts property metadata from an `ObjectSchema`.
+ *
+ * Returns `{ all, required, optional, nested }` where `nested` maps each
+ * property name to its child `RuntimeSchema`. Returns empty collections for
+ * non-object schemas.
+ */
 export function extractProperties(schema: RuntimeSchema): {
   all: string[]
   required: string[]
